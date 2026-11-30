@@ -703,12 +703,18 @@ function udalAzpian(m) {
 }
 // Mesas sin escrutar de la elección que viene de la web de resultados (orokorra.json «mesak», de prozesatu.py): en el panel
 // del Estado, cuántas y en qué municipios (con enlace); en el de cada uno de ellos, cuántas lleva escrutadas
+// ¿Está el municipio «udal» en la zona? (de la provincia para arriba; los grupos de «Circunscripciones», no)
+const udalaBarruan = (maila, id, udal) => { const cca = GOIK.probintzia[udal.slice(0, 2)];
+  return maila === "estatua" || (maila === "probintzia" ? udal.slice(0, 2) === id : maila === "autonomia" ? cca === id : maila === "nazioa" && GOIK.autonomia[cca] === id); };
 function mesakZatia(k, maila, id) {
-  const m = !autonomikoak() && DATA_SYNC[k] && DATA_SYNC[k].mesak, ids = m ? Object.keys(m.falta) : [];
-  if (!ids.length) return "";
+  const m = !autonomikoak() && DATA_SYNC[k] && DATA_SYNC[k].mesak;
+  if (!m) return "";
   if (maila === "udalerria") { const x = m.falta[id]; return x ? `<p class="hint">${T.mesakUdalerria(fmt(x[0]), fmt(x[1]))}</p>` : ""; }
+  const ids = Object.keys(m.falta).filter((i) => udalaBarruan(maila, id, i));  // los de la zona
+  if (!ids.length) return "";
   if (!udalIzenakZain) aurretik(udalIzenakLortu().then(panela));  // los nombres de los municipios (una sola vez)
-  const [e, n] = m.guztira, falta = n - e, ehun = (100 * falta / n).toLocaleString(LOKALEA, { maximumFractionDigits: 2 });
+  const falta = ids.reduce((s, i) => s + m.falta[i][1] - m.falta[i][0], 0), [e, n] = m.guztira;  // el % solo en el Estado
+  const ehun = maila === "estatua" ? (100 * (n - e) / n).toLocaleString(LOKALEA, { maximumFractionDigits: 2 }) : null;
   const zerrenda = ids.map((i) => [i, izena("udalerria", i)]).sort((a, b) => a[1].localeCompare(b[1], LOKALEA));
   return `<div class="lbl">${T.mesakLbl}</div><p class="hint">${T.mesakFalta(fmt(falta), ehun, ids.length)}</p><div class="katea">${zerrenda.map(([i, iz]) =>
     `<span><button type="button" data-hautatu="udalerria:${i}">${esc(iz)}</button> ${m.falta[i][0]}/${m.falta[i][1]}</span>`).join("")}</div>`;
