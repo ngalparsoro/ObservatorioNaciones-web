@@ -123,8 +123,7 @@ let PART_BINS = MAPA_K.part;
 // «Escaños reñidos»: votos que le faltaron a la siguiente candidatura para quitar el último escaño de la provincia
 let LEHIA_BINS = MAPA_K.lehia;
 // «Bloques»: el bloque que se llevó el último escaño o el de más votos (data/master/blokeak.csv), más intenso cuanto más ventaja
-const BLOKE_MUGAK = [5000, 10000, 20000, Infinity];   // provincias: votos que le faltaron al otro bloque (último escaño)
-const BLOKE_PUNTUAK = [5, 10, 20, Infinity];          // demás niveles: ventaja del bloque con más votos, en puntos
+const BLOKE_PUNTUAK = [5, 10, 20, Infinity];  // ventaja del bloque con más escaños (o votos, sin escaños), en puntos
 // Rojo y azul, pero no los del PSOE y el PP: algo más claros y con otro tono (OKLCH: rojo 14°, azul 268°). Comprobados con el
 // validador de color: los dos bloques se distinguen en los cuatro pasos (también con daltonismo) y el más oscuro se ve sobre el fondo.
 // De claro a intenso: más intenso cuanto más ventaja (en provincias, cuantos más votos le habrían hecho falta al otro bloque)
@@ -640,11 +639,16 @@ function kolorea(r, maila, id) {
   if (state.modua === "lehia") { const z = maila === barrutiMaila() && azkenEserlekua(state.k, id); return z ? bin(z.falta, LEHIA_BINS) : NODATA; }
   if (state.modua === "tamaina") { const t = maila === "probintzia" && tamainaZein(state.k, id); return t ? TAMAINA_KOLOREA[t] : NODATA; }
   if (state.modua === "blokeak") {
-    if (maila === "probintzia") {  // la circunscripción: el bloque que se llevó el último escaño
-      const z = azkenEserlekua(state.k, id); if (!z) return NODATA;
-      const kol = BLOKE_KOLOREAK[z.ba]; return z.ba && z.bf != null ? kol[BLOKE_MUGAK.findIndex((l) => z.bf <= l)] : kol[kol.length - 1];
+    if (!eserlekurikEz(maila)) {  // con escaños (de la provincia para arriba): el bloque con más escaños
+      const b = blokeEserlekuak(state.k, maila, id); if (!b) return NODATA;
+      if (!b.INB && !b.ESK) return BLOKE_KOLOREAK[""][0];
+      if (b.INB !== b.ESK) {  // más intenso cuanto más ventaja, en puntos del total de escaños
+        const aurrean = b.INB > b.ESK ? "INB" : "ESK", aldea = 100 * Math.abs(b.INB - b.ESK) / (b.INB + b.ESK + b[""]);
+        return BLOKE_KOLOREAK[aurrean][BLOKE_PUNTUAK.findIndex((l) => aldea <= l)];
+      }
+      return r ? BLOKE_KOLOREAK[blokeBotoak(r).aurrean][0] : NODATA;  // empate a escaños: el de más votos, claro
     }
-    if (!r) return NODATA;  // el resto de niveles: el bloque con más votos
+    if (!r) return NODATA;  // municipios y secciones: el bloque con más votos
     const z = blokeBotoak(r); if (!z.v.INB && !z.v.ESK) return BLOKE_KOLOREAK[""][0];
     return BLOKE_KOLOREAK[z.aurrean][BLOKE_PUNTUAK.findIndex((l) => z.aldea <= l)];
   }
@@ -839,7 +843,11 @@ function argibideEsaldia(maila, id) {
   if (state.modua === "tamaina" && maila === "probintzia") {  // el tamaño de la circunscripción
     const t = tamainaZein(state.k, id); return t ? `<div class="tt-azkena">${T.tamainaTxt(T.tamainaIzenak[t], probEserlekuak(state.k, id))}</div>` : "";
   }
-  if (["lehia", "blokeak"].includes(state.modua) && maila === barrutiMaila()) {  // el último escaño
+  if (state.modua === "blokeak" && !eserlekurikEz(maila)) {  // los escaños de cada bloque
+    const b = blokeEserlekuak(state.k, maila, id); if (!b) return "";
+    return `<div class="tt-azkena">${T.escanos}: ${blokeZatiak(b).map((x) => `${T.blokeIzenak[x]} <b>${b[x]}</b>`).join(" · ")}</div>`;
+  }
+  if (state.modua === "lehia" && maila === barrutiMaila()) {  // el último escaño
     const z = azkenEserlekua(state.k, id); return z ? `<div class="tt-azkena">${azkenTestua(z, state.modua !== "blokeak")}</div>` : "";
   }
   if (state.modua === "blokeak") {  // el bloque con más votos
@@ -1440,11 +1448,9 @@ function legenda() {
       TAMAINAK.map((t) => `<div class="li">${sq(TAMAINA_KOLOREA[t])}${T.tamainaLabur[t]} <span class="zk">${T.tamainaTarteak[t]}</span></div>`).join("") + "</div>";
     return;
   }
-  if (state.modua === "blokeak") {  // filas: tramos; columnas: el bloque (provincias: último escaño; resto: más votos)
-    const f = fmtZutabea, barrutia = mailaAktiboa() === "probintzia";
-    const tarteak = barrutia ? [`≤ ${f(5000)}`, `${f(5000)} – ${f(10000)}`, `${f(10000)} – ${f(20000)}`, `> ${f(20000)}`]
-      : [`≤ 5 ${T.puntos}`, "5 – 10", "10 – 20", "> 20"];
-    $("#legenda").innerHTML = `<div class="lbl">${barrutia ? T.blokeLeg : T.blokeBotoLeg}</div><div class="legend-azp">${barrutia ? T.blokeLegAzp : T.blokeBotoLegAzp}</div>
+  if (state.modua === "blokeak") {  // filas: tramos; columnas: el bloque (con escaños, el de más escaños; sin ellos, el de más votos)
+    const eserdun = !eserlekurikEz(mailaAktiboa()), tarteak = [`≤ 5 ${T.puntos}`, "5 – 10", "10 – 20", "> 20"];
+    $("#legenda").innerHTML = `<div class="lbl">${eserdun ? T.blokeLeg : T.blokeBotoLeg}</div><div class="legend-azp">${eserdun ? T.blokeLegAzp : T.blokeBotoLegAzp}</div>
       <div class="bloke-leg"><span></span><span class="h">${T.blokeLabur.INB}</span><span class="h">${T.blokeLabur.ESK}</span>
       ${tarteak.map((t, i) => `<span>${t}</span><i style="background:${BLOKE_KOLOREAK.INB[i]}"></i><i style="background:${BLOKE_KOLOREAK.ESK[i]}"></i>`).join("")}</div>
       <div class="legend"><div class="li">${sq(BLOKE_KOLOREAK[""][0])}${T.blokeIzenak[""]}</div><div class="li">${sq(NODATA)}${T.sinDatos}</div></div>`;
