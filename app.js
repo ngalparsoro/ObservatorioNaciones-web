@@ -1210,7 +1210,9 @@ $("#edukia").addEventListener("click", async (e) => {
 // último escaño (Escaños reñidos) y prima del primer partido por tamaño (Circunscripciones). Del Estado al municipio y por
 // tamaño de circunscripción: las secciones cambian de un año a otro y no se pueden comparar.
 const BILAKAERA = {};  // fichero → datos (o la promesa mientras se cargan)
-const BIL_GUTXIENEZ = 4, BIL_LERRO_MAX = 7;  // un partido sale en el gráfico si llega al 4 % alguna vez; como mucho 7
+// un partido sale en el gráfico si llega al 4 % alguna vez: los 7 que más alto llegaron y, además, los que llegan al 4 % en
+// la elección del mapa (Vox en Cataluña en 2026, por detrás de En Comú Podem, los Comuns y Cs)
+const BIL_GUTXIENEZ = 4, BIL_LERRO_MAX = 7;
 // (autonómicas: data/autonomikoak/bilakaera/, cada zona en sus propias elecciones)
 const bilFitxategia = (maila, id = "") => `data/${autonomikoak() ? "autonomikoak/" : ""}bilakaera/${maila === "udalerria" ? `udalerria/${id.slice(0, 2)}` : maila}.json`;
 function bilakaeraDatuak(f) {
@@ -1226,8 +1228,8 @@ function bilBeharrak(maila, id) {
   if (state.modua === "tamaina" && maila === "estatua") f.push(bilFitxategia("tamaina"));
   return f;
 }
-// Líneas del gráfico: [{izena, kolorea, b: {elección: %}}]
-function bilLerroak(d, hist, ks) {
+// Líneas del gráfico: [{izena, kolorea, b: {elección: %}}]; k, la elección del mapa
+function bilLerroak(d, hist, ks, k) {
   if (state.modua === "blokeak") {
     const balioak = (f) => Object.fromEntries(ks.map((k) => [k, f(hist[k])]));
     return [{ izena: T.blokeIzenak.INB, kolorea: BLOKE_KOLOREA.INB, b: balioak((x) => x[1]) },
@@ -1250,7 +1252,8 @@ function bilLerroak(d, hist, ks) {
     }
   }
   const gehienez = (a) => Math.max(...Object.values(a.b));
-  return [...alderdiak.values()].filter((a) => gehienez(a) >= BIL_GUTXIENEZ).sort((a, b) => gehienez(b) - gehienez(a)).slice(0, BIL_LERRO_MAX);
+  return [...alderdiak.values()].filter((a) => gehienez(a) >= BIL_GUTXIENEZ).sort((a, b) => gehienez(b) - gehienez(a))
+    .filter((a, n) => n < BIL_LERRO_MAX || a.b[k] >= BIL_GUTXIENEZ);
 }
 // Gráfico de líneas: x = fecha de cada elección, y = %; la línea se corta donde el partido no se presentó; la elección del
 // mapa, marcada; cada punto con su valor (<title>)
@@ -1374,7 +1377,7 @@ function bilakaeraOrria(h) {
     return buru + (maila === barrutiMaila() ? lehiaBilakaera(d, hist, ks, k0) : lehiaBatura(maila, id, ks, k0, ak0, nonoiz));
   }
   if (state.modua === "tamaina" && maila === "estatua") return buru + primaBilakaera(ks, k0, ak0, nonoiz);
-  const lerroak = bilLerroak(d, hist, ks);
+  const lerroak = bilLerroak(d, hist, ks, k0);
   const k = k0, ak = ak0;
   // la anterior: la de la línea o, si entonces el PP y UPN fueron por separado, la suma de los dos (bilLerroak)
   const aurBalioa = (l) => (l.b[ak] != null ? l.b[ak] : l.s && PP_UPN.test(l.s[k] || "") && l.bikoteak[ak] != null ? l.bikoteak[ak] : null);
