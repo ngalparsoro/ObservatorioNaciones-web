@@ -877,7 +877,7 @@ function eserZatia(m, i) {
   const e = eserlekuak(state.k, m, i) || [], n = e.reduce((s, x) => s + x[1], 0); if (!n) return `<div class="tt-m">${T.sinEscanos}</div>`;
   const aur = eserAurrekoak(e, ak && eserlekuak(ak, m, i));
   return eserMeta(n) + segBarra(e.map(([, x, kol]) => [x, kol])) +
-    e.map((y) => { const [sig, x, kol] = y; return `<div class="tt-r"><span>${sq(kol)} ${esc(sig)}</span><span>${aldaketa(aur && x - aur(y), { berdina: false })} <b>${x}</b></span></div>`; }).join("");
+    e.map((y) => { const [sig, x, kol] = y; return `<div class="tt-r"><span>${sq(kol)} ${esc(sig)}</span><span>${aldaketa(eserAldea(aur, y, x), { berdina: false })} <b>${x}</b></span></div>`; }).join("");
 }
 // Escaños con «Bloques»: los de cada bloque
 function blokeEserZatia(m, i) {
@@ -954,19 +954,36 @@ function emaitzak(r) {
   return `${lehia}<div class="lbl">${T.resultados} · ${fmt(r.vc)} ${T.vc}</div>${rows}`;
 }
 
+// El PP y UPN (prozesatu.BIKOTEAK): juntos («PP + UPN») o en coalición (UPN-PP, Navarra Suma), salvo en 2023, cuando UPN
+// fue sola y van por separado. Al comparar con una elección en que fueron por separado, una de las de juntos frente a la
+// suma de los dos (UPN-PP de 2026 frente al PP y UPN de 2023); al revés (cada uno por su lado ahora), sin comparación
+const PP_UPN = /^(PP|U\.?P\.?N\.?|UPN-PP|NA\+|PP \+ UPN)$/;
+const bikoteBanaka = (siglak) => siglak.filter((s) => PP_UPN.test(s)).length > 1;  // la zona, con los dos por separado
+// Cifra de la elección anterior para la candidatura s, que no está en ella: la suma del PP y UPN (lehen: [[siglas, cifra]]),
+// null si no se pueden comparar (ahora por separado, «orain»: las siglas de la zona) o undefined si no es del PP ni de UPN
+function bikoteAurrekoa(s, orain, lehen) {
+  const bik = PP_UPN.test(s) ? lehen.filter(([x]) => PP_UPN.test(x)) : [];
+  if (!bik.length) return undefined;
+  return bikoteBanaka(orain) ? null : bik.reduce((n, [, v]) => n + v, 0);
+}
 // Escaños de cada candidatura en la elección anterior (para la variación): por siglas; si cambian, por partido
-// (koloreak.csv: ERC-SOBIRANISTES y ERC son el mismo). Dos candidaturas del mismo partido en la misma lista (MÉS y MÉS per
-// Menorca), cada una con las suyas
+// (koloreak.csv: ERC-SOBIRANISTES y ERC son el mismo), o el PP y UPN sumados (bikoteAurrekoa). Dos candidaturas del mismo
+// partido en la misma lista (MÉS y MÉS per Menorca), cada una con las suyas. null: sin comparación
 function eserAurrekoak(e, ea) {
   if (!ea) return null;
   const orain = new Set(e.map(([s]) => s)), siglaz = new Map(ea.map(([s, n]) => [s, n]));
   const alderdiz = ea.filter(([s]) => !orain.has(s)).reduce((m, [, n, , f]) => m.set(f, (m.get(f) || 0) + n), new Map());
-  return ([s, , , f]) => (siglaz.has(s) ? siglaz.get(s) : alderdiz.get(f) || 0);
+  return ([s, , , f]) => {
+    if (siglaz.has(s)) return siglaz.get(s);
+    const b = bikoteAurrekoa(s, [...orain], ea.map(([x, n]) => [x, n]));
+    return b !== undefined ? b : alderdiz.get(f) || 0;
+  };
 }
+const eserAldea = (aur, y, n) => { const a = aur && aur(y); return a == null ? null : n - a; };
 // Lista de escaños con variación respecto a la elección anterior
 function eserZerrenda(e, ea) {
   const aur = eserAurrekoak(e, ea);
-  return e.map((x) => { const [s, n, k] = x; return `<div class="row"><span class="nm">${sq(k)} ${esc(s)}</span><span class="num">${aldaketa(aur && n - aur(x))}</span><span class="pc">${n}</span></div>`; }).join("");
+  return e.map((x) => { const [s, n, k] = x; return `<div class="row"><span class="nm">${sq(k)} ${esc(s)}</span><span class="num">${aldaketa(eserAldea(aur, x, n))}</span><span class="pc">${n}</span></div>`; }).join("");
 }
 // Debajo del Estado: las naciones o, con «Circunscripciones», los tres grupos por tamaño — [nivel, título, columna]
 const umeak = () => (state.modua === "tamaina" ? ["tamaina", T.tamainaLbl, T.tamainaZut] : ["nazioa", T.naciones, T.nacion]);
@@ -1217,13 +1234,20 @@ function bilLerroak(d, hist, ks) {
       { izena: T.blokeIzenak.ESK, kolorea: BLOKE_KOLOREA.ESK, b: balioak((x) => x[2]) },
       { izena: T.blokeIzenak[""], kolorea: BLOKE_KOLOREA[""], b: balioak((x) => Math.max(0, Math.round((100 - x[1] - x[2]) * 10) / 10)) }];
   }
-  // partido → {izena (siglas de la última vez), kolorea, b}. Si en una elección se presentan dos candidaturas del mismo
-  // partido (Junts y PDeCAT en 2023, misma regla de koloreak.csv), cuenta la más votada: van de más a menos votos
-  const alderdiak = new Map();
-  for (const k of ks) for (const [i, p] of hist[k][3]) {
-    const a = alderdiak.get(d.f[i]) || { b: {} };
-    if (a.b[k] != null) continue;
-    a.izena = d.s[i]; a.kolorea = d.k[i]; a.b[k] = p; alderdiak.set(d.f[i], a);
+  // partido → {izena (siglas de la última vez), kolorea, b, s (siglas de cada elección)}. Si en una elección se presentan
+  // dos candidaturas del mismo partido (Junts y PDeCAT en 2023, misma regla de koloreak.csv), cuenta la más votada: van de
+  // más a menos votos. El PP y UPN por separado (2023), cada uno en su punto: la línea del PP se corta, y la elección
+  // siguiente se compara con la suma de los dos (bikoteak)
+  const alderdiak = new Map(), bikoteak = {};
+  for (const k of ks) {
+    const banaka = bikoteBanaka(hist[k][3].map(([i]) => d.s[i]));
+    if (banaka) bikoteak[k] = hist[k][3].reduce((n, [i, p]) => n + (PP_UPN.test(d.s[i]) ? p : 0), 0);
+    for (const [i, p] of hist[k][3]) {
+      const gakoa = banaka && PP_UPN.test(d.s[i]) ? `@${d.s[i]}` : d.f[i];
+      const a = alderdiak.get(gakoa) || { b: {}, s: {}, bikoteak };
+      if (a.b[k] != null) continue;
+      a.izena = d.s[i]; a.kolorea = d.k[i]; a.b[k] = p; a.s[k] = d.s[i]; alderdiak.set(gakoa, a);
+    }
   }
   const gehienez = (a) => Math.max(...Object.values(a.b));
   return [...alderdiak.values()].filter((a) => gehienez(a) >= BIL_GUTXIENEZ).sort((a, b) => gehienez(b) - gehienez(a)).slice(0, BIL_LERRO_MAX);
@@ -1352,8 +1376,10 @@ function bilakaeraOrria(h) {
   if (state.modua === "tamaina" && maila === "estatua") return buru + primaBilakaera(ks, k0, ak0, nonoiz);
   const lerroak = bilLerroak(d, hist, ks);
   const k = k0, ak = ak0;
+  // la anterior: la de la línea o, si entonces el PP y UPN fueron por separado, la suma de los dos (bilLerroak)
+  const aurBalioa = (l) => (l.b[ak] != null ? l.b[ak] : l.s && PP_UPN.test(l.s[k] || "") && l.bikoteak[ak] != null ? l.bikoteak[ak] : null);
   const legenda = lerroak.slice().sort((a, b) => (b.b[k] ?? -1) - (a.b[k] ?? -1)).map((l) => `<div class="bil-leg">${sq(l.kolorea)}<span class="nm">${esc(l.izena)}</span>` +
-    `<span class="num">${pct(l.b[k])}</span><span>${aldaketa(ak && l.b[k] != null && l.b[ak] != null ? l.b[k] - l.b[ak] : null, { puntuak: true })}</span></div>`).join("");
+    `<span class="num">${pct(l.b[k])}</span><span>${aldaketa(ak && l.b[k] != null && aurBalioa(l) != null ? l.b[k] - aurBalioa(l) : null, { puntuak: true })}</span></div>`).join("");
   // tabla: primera fuerza (o bloque con más votos), participación y, de la provincia para arriba, escaños
   const blokeak = state.modua === "blokeak", eser = !eserlekurikEz(maila);
   const errenkada = (kk) => {
