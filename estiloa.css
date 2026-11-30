@@ -318,6 +318,13 @@ h2 { margin: 0; font: 600 26px/1.05 var(--f-display); letter-spacing: .03em; tex
 #kargatzen { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 1300; font: 500 12px var(--f-mono);
   letter-spacing: .14em; text-transform: uppercase; color: var(--gold-2); background: var(--panel); border: 1px solid var(--line); padding: 10px 16px; }
 #kargatzen[hidden] { display: none; }
+/* elección del Congreso sin secciones vista de cerca (app.js, sekOharra): aviso fijo junto a los botones del zoom */
+#sekOharra { position: absolute; top: calc(var(--top-h) + 14px); left: calc(24px + var(--rail-w) + 84px); z-index: 1050; max-width: 360px;
+  font: 500 13px/1.4 var(--f-display); color: var(--ink-hi); border: 1px solid var(--gold-line); border-left: 3px solid var(--gold);
+  background: var(--gold-panel); padding: 8px 12px; pointer-events: none; }
+#sekOharra[hidden] { display: none; }
+#app.menurik-ez #sekOharra { left: 78px; }
+@media (max-width: 900px) { #sekOharra { top: calc(var(--top-h) + var(--dl-h) + 14px); left: 8px; right: 8px; max-width: none; } }
 #laguntza { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 1300; width: min(440px, calc(100% - 32px));
   background: var(--panel-solid); border: 1px solid var(--line); box-shadow: 0 30px 80px var(--sh-strong); padding: 20px 22px; }
 #laguntza::before, #laguntza::after { content: ""; position: absolute; width: 16px; height: 16px; border: 2px solid var(--gold); }
