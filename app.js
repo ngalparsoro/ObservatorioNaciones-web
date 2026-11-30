@@ -560,10 +560,13 @@ for (const m of MAILAK) {
   layers.push({ id: m + "-fill", type: "fill", source: m, layout: { visibility: "none" }, paint: {
     "fill-color": ["coalesce", ["feature-state", "c"], NODATA],
     "fill-opacity": opakutasuna() } });
+  const lerroa = (oina) => ["case", ["boolean", ["feature-state", "sel"], false], 2.5, oina];  // la elegida, gruesa
   layers.push({ id: m + "-line", type: "line", source: m, layout: { visibility: "none" }, paint: {
     "line-color": ["case", ["boolean", ["feature-state", "sel"], false], MAPA_K.nabarmen, MAPA_K.muga],
     "line-opacity": ["case", ["boolean", ["feature-state", "sel"], false], 1, KANPO, 0, 1],
-    "line-width": ["case", ["boolean", ["feature-state", "sel"], false], 2.5, m === "sekzioa" ? 0.3 : 0.6] } });
+    // municipios y secciones: de lejos (sobre todo en el móvil) la línea, fina, para que no se coma el color; de cerca, como antes
+    "line-width": m === "udalerria" ? ["interpolate", ["linear"], ["zoom"], 5, lerroa(0.04), 7, lerroa(0.1), 9, lerroa(0.35), 10.5, lerroa(0.6)]
+      : m === "sekzioa" ? ["interpolate", ["linear"], ["zoom"], 9, lerroa(0.15), 12, lerroa(0.3)] : lerroa(0.6) } });
 }
 sources.mugak = { type: "geojson", data: GEO_NAZ };  // fronteras de nación (autonómicas: de las comunidades que votan), siempre encima
 layers.push({ id: "mugak", type: "line", source: "mugak", maxzoom: 8.6, paint: { "line-color": MAPA_K.mugaNaz, "line-width": ["interpolate", ["linear"], ["zoom"], 4, 1, 9, 2.2], "line-opacity": 0.85 } });
