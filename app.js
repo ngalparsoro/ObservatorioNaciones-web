@@ -334,9 +334,12 @@ function autSekzioak(k, cpro) {
 // elección de su comunidad (null: sin secciones)
 const sekUrtea = (k, cpro) => (autKoa(k) ? (autSekGakoa(k, cpro) && AUT.sekzioak[autSekGakoa(k, cpro)]) || null
   : INFO[k].sekzioUrtea && (!sekUdalak(k) || Object.keys(sekUdalak(k)).some((u) => u.slice(0, 2) === cpro)) ? INFO[k].sekzioUrtea : null);
-// Congreso por municipio (la elección que aún viene de la web de resultados) con secciones solo de algunos municipios, los
-// que las publica su ayuntamiento (index.json «sekzioUdalak»: municipio → {izena, iturria, lizentzia, url}); si no, null
-const sekUdalak = (k) => (!autKoa(k) && INFO[k] && INFO[k].sekzioUdalak) || null;
+// Congreso por municipio (la elección que aún viene de la web de resultados) con secciones solo de algunas zonas, las que
+// publica otra administración (index.json «sekzioIturriak»: [{eremua, izena, iturria, lizentzia, url, udalak}]):
+// municipio → su fuente; si no, null
+const SEK_UDALAK = {};
+const sekUdalak = (k) => (autKoa(k) || !INFO[k] || !INFO[k].sekzioIturriak ? null
+  : (SEK_UDALAK[k] ??= Object.fromEntries(INFO[k].sekzioIturriak.flatMap((x) => x.udalak.map((u) => [u, x])))));
 // Registro de una zona: {censo, votantes, vc (votos a candidaturas), part (%), m (diferencia 1.ª–2.ª en puntos),
 // c: [[siglas, votos, %, color, partido, bloque]]} (partido: regla de koloreak.csv; bloque: INB, ESK o «»).
 // De la provincia para arriba, con el voto exterior (CERA) donde la fuente lo da, como el resultado oficial: entonces
@@ -612,8 +615,8 @@ function ikusgaiProbintziak() {
 const kargatuta = { udalerria: new Set(), sekzioa: new Map() };  // sekzioa: provincia → año cargado (y municipios)
 const sekGeo = {};  // provincia → sus secciones
 // Lo que se dibuja de una provincia: el seccionado de su año o, si la elección solo tiene secciones de algunos municipios,
-// las de esos («2026:10037»)
-const sekGeoGakoa = (k, p) => { const u = sekUrtea(k, p), ud = sekUdalak(k); return u && ud ? `${u}:${Object.keys(ud).join(",")}` : u; };
+// las de esos («2026:202611»: el año y la elección)
+const sekGeoGakoa = (k, p) => { const u = sekUrtea(k, p); return u && sekUdalak(k) ? `${u}:${k}` : u; };
 async function sekzioGeoKargatu(probak) {
   let aldatu = false;
   for (const [p, g] of kargatuta.sekzioa) if (g !== sekGeoGakoa(state.k, p)) { kargatuta.sekzioa.delete(p); delete sekGeo[p]; aldatu = true; }
@@ -622,8 +625,8 @@ async function sekzioGeoKargatu(probak) {
   const bildumak = await Promise.all(behar.map(([p, g]) => (g ? load(`geo/sekzioak/${String(g).split(":")[0]}/${p}.json`).catch(() => ({ features: [] })) : { features: [] })));
   behar.forEach(([p, g], i) => {
     if (kargatuta.sekzioa.get(p) !== g) return;  // mientras se cargaba, otra elección
-    const udalak = String(g).split(":")[1];
-    const fs = udalak ? bildumak[i].features.filter((f) => udalak.split(",").includes(String(f.id).slice(0, 5))) : bildumak[i].features;
+    const ud = String(g).includes(":") && sekUdalak(String(g).split(":")[1]);
+    const fs = ud ? bildumak[i].features.filter((f) => ud[String(f.id).slice(0, 5)]) : bildumak[i].features;
     for (const f of fs) f.properties.id = f.id;
     sekGeo[p] = fs; aldatu = true;
   });
@@ -737,10 +740,10 @@ function mesakZatia(k, maila, id) {
 // municipios y un aviso fijo lo dice, para que no parezca que hay datos por sección; si las hay de algunos municipios, cuáles
 function sekOharra(m) {
   const o = $("#sekOharra"), ud = sekUdalak(state.k);
-  o.textContent = ud ? T.sekzioBatzukTxt(Object.values(ud).map((x) => x.izena).sort((a, b) => a.localeCompare(b, LOKALEA)).join(", ")) : T.sekziorikEz;
+  o.textContent = ud ? T.sekzioBatzukTxt(INFO[state.k].sekzioIturriak.map((x) => x.izena).join(", ")) : T.sekziorikEz;
   o.hidden = !(m === "sekzioa" && !autonomikoak() && INFO[state.k] && (!INFO[state.k].sekzioUrtea || ud));
 }
-// Fuente de las secciones que vienen de un ayuntamiento (sekzioUdalak), en su panel: la licencia pide citarla
+// Fuente de las secciones que vienen de otra administración (sekzioIturriak), en su panel: la licencia pide citarla
 function sekIturria(k, maila, id) {
   const x = maila === "sekzioa" && sekUdalak(k) && sekUdalak(k)[id.slice(0, 5)];
   return x ? `<p class="hint">${T.sekIturriaTxt(`<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.iturria)}</a>`, esc(x.lizentzia))}</p>` : "";
