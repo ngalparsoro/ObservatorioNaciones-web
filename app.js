@@ -318,7 +318,7 @@ const DATA_SYNC = {};  // k → datos ya cargados (para no esperar al pintar)
 async function prestatu(k) { DATA_SYNC[k] = await datuak(k); return DATA_SYNC[k]; }
 async function sekzioDatuak(k, cpro) {
   const d = await prestatu(k);
-  if (!d.sek[cpro]) d.sek[cpro] = (autKoa(k) ? autSekzioak(k, cpro) : INFO[k].sekzioUrtea ? load(`data/${k}/sekzioa/${cpro}.json`) : Promise.resolve(null))
+  if (!d.sek[cpro]) d.sek[cpro] = (autKoa(k) ? autSekzioak(k, cpro) : sekUrtea(k, cpro) ? load(`data/${k}/sekzioa/${cpro}.json`) : Promise.resolve(null))
     .then((x) => (d.sek[cpro] = x), (e) => { delete d.sek[cpro]; throw e; });
   return d.sek[cpro];
 }
@@ -332,7 +332,11 @@ function autSekzioak(k, cpro) {
 }
 // El seccionado (año) con que se dibuja una provincia en la elección k: el de la elección o, en las autonómicas, el de la
 // elección de su comunidad (null: sin secciones)
-const sekUrtea = (k, cpro) => (autKoa(k) ? (autSekGakoa(k, cpro) && AUT.sekzioak[autSekGakoa(k, cpro)]) || null : INFO[k].sekzioUrtea);
+const sekUrtea = (k, cpro) => (autKoa(k) ? (autSekGakoa(k, cpro) && AUT.sekzioak[autSekGakoa(k, cpro)]) || null
+  : INFO[k].sekzioUrtea && (!sekUdalak(k) || Object.keys(sekUdalak(k)).some((u) => u.slice(0, 2) === cpro)) ? INFO[k].sekzioUrtea : null);
+// Congreso por municipio (la elección que aún viene de la web de resultados) con secciones solo de algunos municipios, los
+// que las publica su ayuntamiento (index.json «sekzioUdalak»: municipio → {izena, iturria, lizentzia, url}); si no, null
+const sekUdalak = (k) => (!autKoa(k) && INFO[k] && INFO[k].sekzioUdalak) || null;
 // Registro de una zona: {censo, votantes, vc (votos a candidaturas), part (%), m (diferencia 1.ª–2.ª en puntos),
 // c: [[siglas, votos, %, color, partido, bloque]]} (partido: regla de koloreak.csv; bloque: INB, ESK o «»).
 // De la provincia para arriba, con el voto exterior (CERA) donde la fuente lo da, como el resultado oficial: entonces
@@ -605,18 +609,23 @@ function ikusgaiProbintziak() {
 }
 // Secciones: cada provincia con el seccionado de su elección (en las autonómicas, cada comunidad tiene la suya; puede
 // cambiar de año al cambiar de fecha); al cambiar, se quita lo de las provincias que ya no valen y se pide lo que falta
-const kargatuta = { udalerria: new Set(), sekzioa: new Map() };  // sekzioa: provincia → año cargado
+const kargatuta = { udalerria: new Set(), sekzioa: new Map() };  // sekzioa: provincia → año cargado (y municipios)
 const sekGeo = {};  // provincia → sus secciones
+// Lo que se dibuja de una provincia: el seccionado de su año o, si la elección solo tiene secciones de algunos municipios,
+// las de esos («2026:10037»)
+const sekGeoGakoa = (k, p) => { const u = sekUrtea(k, p), ud = sekUdalak(k); return u && ud ? `${u}:${Object.keys(ud).join(",")}` : u; };
 async function sekzioGeoKargatu(probak) {
   let aldatu = false;
-  for (const [p, u] of kargatuta.sekzioa) if (u !== sekUrtea(state.k, p)) { kargatuta.sekzioa.delete(p); delete sekGeo[p]; aldatu = true; }
-  const behar = probak.filter((p) => !kargatuta.sekzioa.has(p)).map((p) => [p, sekUrtea(state.k, p)]);
-  behar.forEach(([p, u]) => kargatuta.sekzioa.set(p, u));
-  const bildumak = await Promise.all(behar.map(([p, u]) => (u ? load(`geo/sekzioak/${u}/${p}.json`).catch(() => ({ features: [] })) : { features: [] })));
-  behar.forEach(([p, u], i) => {
-    if (kargatuta.sekzioa.get(p) !== u) return;  // mientras se cargaba, otra elección
-    for (const f of bildumak[i].features) f.properties.id = f.id;
-    sekGeo[p] = bildumak[i].features; aldatu = true;
+  for (const [p, g] of kargatuta.sekzioa) if (g !== sekGeoGakoa(state.k, p)) { kargatuta.sekzioa.delete(p); delete sekGeo[p]; aldatu = true; }
+  const behar = probak.filter((p) => !kargatuta.sekzioa.has(p)).map((p) => [p, sekGeoGakoa(state.k, p)]);
+  behar.forEach(([p, g]) => kargatuta.sekzioa.set(p, g));
+  const bildumak = await Promise.all(behar.map(([p, g]) => (g ? load(`geo/sekzioak/${String(g).split(":")[0]}/${p}.json`).catch(() => ({ features: [] })) : { features: [] })));
+  behar.forEach(([p, g], i) => {
+    if (kargatuta.sekzioa.get(p) !== g) return;  // mientras se cargaba, otra elección
+    const udalak = String(g).split(":")[1];
+    const fs = udalak ? bildumak[i].features.filter((f) => udalak.split(",").includes(String(f.id).slice(0, 5))) : bildumak[i].features;
+    for (const f of fs) f.properties.id = f.id;
+    sekGeo[p] = fs; aldatu = true;
   });
   if (!aldatu) return false;
   GEO.sekzioa.features = Object.values(sekGeo).flat();
@@ -694,11 +703,12 @@ function mugakEguneratu() {  // (en la línea de tiempo, las que votan ese día;
 }
 // A nivel de sección, las provincias sin secciones (autonómicas cuya fuente no viene por mesa; en el Congreso, la elección
 // que aún viene de la web de resultados) se ven por municipios, debajo; los municipios de las demás, ocultos (si no, se
-// verían a través de las secciones)
+// verían a través de las secciones). Si esa elección tiene secciones de algunos municipios, ocultos solo ellos
 let azkenIragazkia = "null";
 function udalAzpian(m) {
-  const azpian = m === "sekzioa" && (autonomikoak() || !INFO[state.k].sekzioUrtea);
-  const iragazkia = azpian ? ["!", ["in", ["slice", ["to-string", ["get", "id"]], 0, 2], ["literal", Object.keys(GOIK.probintzia).filter((p) => sekUrtea(state.k, p))]]] : null;
+  const ud = sekUdalak(state.k), azpian = m === "sekzioa" && (autonomikoak() || !INFO[state.k].sekzioUrtea || !!ud);
+  const iragazkia = !azpian ? null : ud ? ["!", ["in", ["to-string", ["get", "id"]], ["literal", Object.keys(ud)]]]
+    : ["!", ["in", ["slice", ["to-string", ["get", "id"]], 0, 2], ["literal", Object.keys(GOIK.probintzia).filter((p) => sekUrtea(state.k, p))]]];
   if (JSON.stringify(iragazkia) !== azkenIragazkia) {  // solo si cambia (al moverse el mapa, no)
     for (const s of ["-fill", "-line"]) map.setFilter("udalerria" + s, iragazkia);
     azkenIragazkia = JSON.stringify(iragazkia);
@@ -724,10 +734,16 @@ function mesakZatia(k, maila, id) {
     `<span><button type="button" data-hautatu="udalerria:${i}">${esc(iz)}</button> ${m.falta[i][0]}/${m.falta[i][1]}</span>`).join("")}</div>`;
 }
 // Una elección del Congreso sin secciones (la que aún viene de la web de resultados) vista a nivel de sección: se ven los
-// municipios y un aviso fijo lo dice, para que no parezca que hay datos por sección
+// municipios y un aviso fijo lo dice, para que no parezca que hay datos por sección; si las hay de algunos municipios, cuáles
 function sekOharra(m) {
-  const o = $("#sekOharra"); o.textContent = T.sekziorikEz;
-  o.hidden = !(m === "sekzioa" && !autonomikoak() && INFO[state.k] && !INFO[state.k].sekzioUrtea);
+  const o = $("#sekOharra"), ud = sekUdalak(state.k);
+  o.textContent = ud ? T.sekzioBatzukTxt(Object.values(ud).map((x) => x.izena).sort((a, b) => a.localeCompare(b, LOKALEA)).join(", ")) : T.sekziorikEz;
+  o.hidden = !(m === "sekzioa" && !autonomikoak() && INFO[state.k] && (!INFO[state.k].sekzioUrtea || ud));
+}
+// Fuente de las secciones que vienen de un ayuntamiento (sekzioUdalak), en su panel: la licencia pide citarla
+function sekIturria(k, maila, id) {
+  const x = maila === "sekzioa" && sekUdalak(k) && sekUdalak(k)[id.slice(0, 5)];
+  return x ? `<p class="hint">${T.sekIturriaTxt(`<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.iturria)}</a>`, esc(x.lizentzia))}</p>` : "";
 }
 let azkenMaila = null, azkenAzpian = false;
 async function eguneratu() {
@@ -1154,7 +1170,7 @@ function panela() {
   const meta = h.maila === "tamaina" ? T.tamainaTarteak[h.id] : T.mailak[h.maila];
   const aut = autonomikoak();
   el.innerHTML = buruak(esc(izena(h.maila, h.id)), `${meta} · ${aut ? autMeta(k, h) : `${T.congreso} ${INFO[k].izena}`}`, true) +
-    `${katea ? `<div class="katea">${katea}</div>` : ""}${mesakZatia(k, h.maila, h.id)}${aut ? autZatiak(k, h, ra && ak) : ""}${h.maila === "tamaina" ? tamainaZatia(k, h.id) : ""}${r ? kpis(r, ra) + (h.maila === barrutiMaila() ? azkenKutxa(k, h.id) : "") + (state.modua === "blokeak" ? blokeBotoZerrenda(r, ra) : "") + emaitzak(r) + ceraZatia(k, ra && ak, h.maila, h.id, r) : kanpo ? "" : `<p class="hint">${T.sinDatos}</p>`}`;
+    `${katea ? `<div class="katea">${katea}</div>` : ""}${mesakZatia(k, h.maila, h.id)}${aut ? autZatiak(k, h, ra && ak) : ""}${h.maila === "tamaina" ? tamainaZatia(k, h.id) : ""}${r ? kpis(r, ra) + (h.maila === barrutiMaila() ? azkenKutxa(k, h.id) : "") + (state.modua === "blokeak" ? blokeBotoZerrenda(r, ra) : "") + emaitzak(r) + ceraZatia(k, ra && ak, h.maila, h.id, r) + sekIturria(k, h.maila, h.id) : kanpo ? "" : `<p class="hint">${T.sinDatos}</p>`}`;
 }
 // Botones con data-hautatu (tabla de naciones, migas de pan, ×): eligen esa zona y van a ella; vacío = el Estado
 function hautatuBotoia(e) {
