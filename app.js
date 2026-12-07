@@ -746,7 +746,9 @@ function sekOharra(m) {
 // Fuente de las secciones que vienen de otra administración (sekzioIturriak), en su panel: la licencia pide citarla
 function sekIturria(k, maila, id) {
   const x = maila === "sekzioa" && sekUdalak(k) && sekUdalak(k)[id.slice(0, 5)];
-  return x ? `<p class="hint">${T.sekIturriaTxt(`<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.iturria)}</a>`, esc(x.lizentzia))}</p>` : "";
+  if (!x) return "";
+  return `<p class="hint">${T.sekIturriaTxt(`<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.iturria)}</a>`, esc(x.lizentzia))}`
+    + `${x.zehatza === false ? ` ${T.sekAldea}` : ""}</p>`;
 }
 let azkenMaila = null, azkenAzpian = false;
 async function eguneratu() {
